@@ -17,8 +17,8 @@ Inspired by metalsmith-sitemap, the plugin provides SEO optimization for Metalsm
 - **HTML Head Optimization** - Meta tags, canonical URLs, robots directives
 - **Open Graph Tags** - Social media sharing with Facebook, LinkedIn, etc.
 - **Twitter Cards** - Rich Twitter previews with automatic card type detection
-- **JSON-LD Structured Data** - Article, Product, Organization, WebPage schemas
-- **Sitemap Generation** - Complete sitemap.xml with auto-calculation of priority, changefreq, and lastmod
+- **JSON-LD Structured Data** - One `@graph` per page holding WebSite, the page's own node (Article, Product, LocalBusiness or WebPage), BreadcrumbList and Organization
+- **Sitemap Generation** - sitemap.xml with priority and changefreq calculated from the URL hierarchy, and lastmod taken from frontmatter
 - **Robots.txt Management** - robots.txt generation and sitemap coordination
 - **llms.txt Generation** - Opt-in markdown index (and optional plaintext dump) for large language model consumers, per the [llmstxt.org](https://llmstxt.org) proposal
 
@@ -55,7 +55,7 @@ Scope boundaries that come up often enough to be worth stating up front. Each is
 
 - Node.js >= 22
 - Metalsmith >= 2.5.0
-- ESM-only (no CommonJS support)
+- ESM-only. CommonJS projects on Node 22.12 or newer can still load it, because Node can load ES modules from CommonJS there; the plugin is the `default` property of the loaded module.
 
 ## Installation
 
@@ -88,7 +88,7 @@ This simple configuration automatically generates:
 - Open Graph tags for social sharing
 - Twitter Card tags
 - JSON-LD structured data
-- sitemap.xml with calculated priority/changefreq/lastmod values
+- sitemap.xml with calculated priority and changefreq values
 - robots.txt (with sitemap reference)
 
 #### With site.json Integration (Recommended)
@@ -216,18 +216,27 @@ When no author is specified in frontmatter, the plugin uses `siteOwner` from you
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Advanced SEO Techniques - My Blog" />
 
-<!-- JSON-LD Structured Data -->
+<!-- JSON-LD Structured Data (abbreviated) -->
 <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Article",
-    "headline": "Advanced SEO Techniques - My Blog",
-    "image": "https://example.com/images/seo-guide.jpg",
-    "datePublished": "2024-01-15",
-    "author": { "@type": "Person", "name": "Site Author" }
+    "@graph": [
+      { "@type": "WebSite", "name": "My Site", "url": "https://example.com" },
+      {
+        "@type": "Article",
+        "headline": "Advanced SEO Techniques - My Blog",
+        "url": "https://example.com/blog/advanced-seo",
+        "image": { "@type": "ImageObject", "url": "https://example.com/images/seo-guide.jpg" },
+        "datePublished": "2024-01-15T00:00:00.000Z",
+        "author": { "@type": "Person", "name": "Site Author" }
+      },
+      { "@type": "BreadcrumbList", "itemListElement": ["..."] }
+    ]
   }
 </script>
 ```
+
+The page above declares `type: 'article'` and has no author, so the author comes from `siteOwner`. The snippets in this README are shortened; the plugin also writes `robots`, `viewport`, `og:url`, `og:description`, image dimension and Twitter image tags.
 
 ### Site.json Configuration
 
@@ -268,8 +277,7 @@ The plugin integrates seamlessly with your existing `site.json` configuration:
   },
 
   "sitemap": {
-    "changefreq": "weekly",
-    "priority": 0.8
+    "omitIndex": true
   }
 }
 ```
@@ -292,10 +300,12 @@ The plugin integrates seamlessly with your existing `site.json` configuration:
 
 The plugin uses this priority order:
 
-1. **Page frontmatter** (`seo` property) - Highest priority
-2. **Plugin options** - Override site defaults
+1. **Page frontmatter** - the `seo` object first, then `card`, then root-level properties
+2. **Plugin options** - Override site defaults, including `hostname` over the site `url`
 3. **site.json values** - Site-wide defaults
 4. **Automatic fallbacks** - Auto-generated from content
+
+The sitemap values `changefreq` and `priority` are the exception: while `sitemap.auto` is `true` (the default) they are calculated and neither options nor frontmatter change them. See [Manual Override Options](#manual-override-options).
 
 ### Plugin Options
 
@@ -309,7 +319,9 @@ The plugin uses this priority order:
   defaults: {
     title: 'My Site',
     description: 'Default page description',
-    socialImage: '/images/default-og.jpg'
+    socialImage: '/images/default-og.jpg',
+    siteOwner: 'Your Name',          // Author used when a page names none
+    robots: 'index,follow'           // Robots directive used when a page sets none
   },
 
   // Social media configuration
@@ -318,7 +330,11 @@ The plugin uses this priority order:
     twitterSite: '@mysite',
     twitterCreator: '@author',
     facebookAppId: '123456789',
-    locale: 'en_US'
+    locale: 'en_US',
+    viewport: 'width=device-width, initial-scale=1.0', // Default shown
+    twitterDescriptionLength: 200,   // Default: 200 characters
+    ogImageWidth: 1200,              // Default: 1200
+    ogImageHeight: 630               // Default: 630
   },
 
   // JSON-LD structured data
@@ -348,15 +364,18 @@ The plugin uses this priority order:
     title: 'title',            // Default: 'title'
     description: 'excerpt',    // Default: 'excerpt'
     image: 'featured_image',   // Default: 'featured_image'
-    author: 'author'           // Default: 'author'
+    author: 'author',          // Default: 'author'
+    publishDate: 'date',       // Default: 'date'
+    modifiedDate: 'updated',   // Default: 'updated'
+    keywords: 'tags'           // Default: 'tags'
   },
 
   // Sitemap configuration
   sitemap: {
     output: 'sitemap.xml',
-    auto: true,              // Default: true (automatic calculation)
-    changefreq: 'weekly',    // Override auto-calculation
-    priority: 0.8,           // Override auto-calculation
+    auto: false,             // Default: true (automatic calculation)
+    changefreq: 'weekly',    // Only used when auto is false
+    priority: 0.8,           // Only used when auto is false
     omitIndex: false
   },
 
@@ -386,6 +405,8 @@ The plugin uses this priority order:
     perLocale: false,          // Emit one file pair per locale
     locales: ['en', 'de'],     // Known locale path prefixes (fallback when
                                // frontmatter.locale isn't set by a plugin)
+    defaultLocale: 'en',       // Locale written at the site root. Defaults to
+                               // social.locale; '' keeps every locale prefixed
     sort: 'date-desc'          // 'date-desc' | 'date-asc' | 'alpha'
   },
 
@@ -460,23 +481,39 @@ seo:
 ```html
 <title>Ultimate SEO Guide</title>
 <meta name="description" content="Complete guide to SEO optimization" />
+<meta name="keywords" content="seo, marketing" />
+<meta name="author" content="Jane Smith" />
 <meta property="og:type" content="article" />
-<meta property="og:article:author" content="Jane Smith" />
-<meta property="og:article:published_time" content="2024-01-15" />
-<meta property="og:article:tag" content="seo" />
-<meta property="og:article:tag" content="marketing" />
+<meta property="article:published_time" content="2024-01-15T00:00:00.000Z" />
+<meta property="article:author" content="Jane Smith" />
+<meta property="article:tag" content="seo" />
+<meta property="article:tag" content="marketing" />
+<meta property="article:reading_time" content="1" />
 
 <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Article",
-    "headline": "Ultimate SEO Guide",
-    "author": { "@type": "Person", "name": "Jane Smith" },
-    "datePublished": "2024-01-15",
-    "keywords": ["seo", "marketing"]
+    "@graph": [
+      { "@type": "WebSite", "name": "My Site", "url": "https://example.com" },
+      {
+        "@type": "Article",
+        "headline": "Ultimate SEO Guide",
+        "url": "https://example.com/blog/seo-guide",
+        "description": "Complete guide to SEO optimization",
+        "image": { "@type": "ImageObject", "url": "https://example.com/images/seo-guide.jpg" },
+        "datePublished": "2024-01-15T00:00:00.000Z",
+        "author": { "@type": "Person", "name": "Jane Smith" },
+        "keywords": ["seo", "marketing"],
+        "wordCount": 850,
+        "timeRequired": "PT5M"
+      },
+      { "@type": "BreadcrumbList", "itemListElement": ["..."] }
+    ]
   }
 </script>
 ```
+
+`article:reading_time` is the number of minutes, not a formatted string, so templates can localize it. When the site has an `organization`, the Article also gets a `publisher` and the graph an Organization node.
 
 #### Product Page
 
@@ -497,23 +534,27 @@ seo:
 
 ```html
 <title>Amazing Widget</title>
+<meta name="description" content="The best widget money can buy" />
 <meta property="og:type" content="product" />
-<meta property="og:price:amount" content="99.99" />
-<meta property="og:price:currency" content="USD" />
 
 <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Product",
-    "name": "Amazing Widget",
-    "offers": {
-      "@type": "Offer",
-      "price": "99.99",
-      "priceCurrency": "USD"
-    }
+    "@graph": [
+      { "@type": "WebSite", "name": "My Site", "url": "https://example.com" },
+      {
+        "@type": "Product",
+        "name": "Amazing Widget",
+        "description": "The best widget money can buy",
+        "image": "https://example.com/images/widget.jpg"
+      },
+      { "@type": "BreadcrumbList", "itemListElement": ["..."] }
+    ]
   }
 </script>
 ```
+
+A root-level `price` or `sku` is only used to detect the product type. The plugin does not parse price strings, so it writes no price meta tags and no `offers` node from them.
 
 ### Robots.txt Management
 
@@ -621,6 +662,10 @@ The output is spec-compliant markdown:
 
 - [Post Title](https://example.com/writing/post.html): Page description.
 - ...
+
+## Pages
+
+- [About](https://example.com/about.html): Page description.
 ```
 
 When `title` or `description` are omitted, they default to the plugin's
@@ -635,7 +680,8 @@ Pages are grouped in the output in this priority order:
    The first pattern a file matches wins.
 2. The first entry of `frontmatter.collection` (as set by
    `metalsmith-collections`).
-3. The top-level directory of the file path.
+3. The top-level directory of the file path. Files at the site root go into
+   a group named `Pages`.
 
 ```javascript
 llms: {
@@ -661,12 +707,19 @@ you want to hand an LLM the entire site in one file.
 
 For sites built with `metalsmith-multilingual` (or any plugin that sets
 `frontmatter.locale`), set `perLocale: true` to emit one file pair per
-locale, rooted under the locale path:
+locale. The default locale is written at the site root and every other
+locale under its own path:
 
 ```javascript
 llms: { enabled: true, perLocale: true }
-// → /en_US/llms.txt, /de_DE/llms.txt, ...
+// → /llms.txt (default locale), /de_DE/llms.txt, ...
 ```
+
+The default locale is `llms.defaultLocale`, which falls back to the
+resolved `social.locale` (`en_US` unless configured). Short and full forms
+match, so `en` and `en_US` are the same locale here. Set
+`defaultLocale: ''` to keep every locale under its own prefix and write no
+root file.
 
 If no plugin sets `locale`, provide a `locales` array and the processor
 will detect locale from the leading path segment:
@@ -697,15 +750,15 @@ All sitemap options are configured under the `sitemap` property:
 |--------|------|---------|-------------|
 | `output` | string | `'sitemap.xml'` | Filename for the generated sitemap |
 | `pattern` | string | `'**/*.html'` | Glob pattern to match files for inclusion |
-| `auto` | boolean | `true` | Enable automatic priority and changefreq calculation |
-| `changefreq` | string | - | Default change frequency (`always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly`, `never`) |
-| `priority` | number | - | Default priority (0.0 to 1.0) |
+| `auto` | boolean | `true` | Calculate priority and changefreq. While this is `true`, the `changefreq` and `priority` options and the matching frontmatter values are ignored |
+| `changefreq` | string | - | Default change frequency (`always`, `hourly`, `daily`, `weekly`, `monthly`, `yearly`, `never`). Requires `auto: false` |
+| `priority` | number | - | Default priority (0.0 to 1.0). Requires `auto: false` |
 | `lastmod` | Date\|string | - | Default last modified date for all files |
 | `omitIndex` | boolean | `false` | Remove `/index.html` from URLs (e.g., `about/index.html` → `about/`) |
 | `urlProperty` | string | `'canonical'` | Frontmatter property name to read canonical URL overrides |
 | `modifiedProperty` | string | `'lastmod'` | Frontmatter property name to read last modified dates |
 | `privateProperty` | string | `'private'` | Frontmatter property to exclude files (if `true`, file is excluded) |
-| `priorityProperty` | string | `'priority'` | Frontmatter property name to read priority values |
+| `priorityProperty` | string | `'priority'` | Frontmatter property name to read priority values. Requires `auto: false` |
 | `links` | string | - | Property name for alternate language links (hreflang) |
 
 **URL Transformation Examples:**
@@ -752,7 +805,7 @@ Or use a custom property name:
 
 #### Automatic Calculation (Default)
 
-By default, the plugin automatically calculates optimal values for sitemap entries:
+By default, the plugin calculates priority and changefreq for every sitemap entry. In this mode the `changefreq` and `priority` options and any frontmatter values for them are ignored:
 
 ```javascript
 .use(seo('https://example.com'))  // Auto-calculation enabled by default
@@ -779,21 +832,22 @@ By default, the plugin automatically calculates optimal values for sitemap entri
 
 - **Last Modified** uses the frontmatter `lastmod` property (or whichever
   property `modifiedProperty` is set to), then the global `lastmod`
-  option as a fallback. Invalid date strings are skipped rather than
-  emitted as the epoch.
+  option as a fallback. It is never read from the file system. Dates are
+  normalized to midnight UTC, and a string that does not parse as a date
+  is left out, so that entry has no `<lastmod>`.
 
 **Example auto-generated sitemap:**
 
 ```xml
 <url>
   <loc>https://example.com/index.html</loc>
-  <lastmod>2024-01-15</lastmod>
+  <lastmod>2024-01-15T00:00:00.000Z</lastmod>
   <changefreq>weekly</changefreq>
   <priority>1.0</priority>
 </url>
 <url>
   <loc>https://example.com/blog/seo-guide/index.html</loc>
-  <lastmod>2024-01-10</lastmod>
+  <lastmod>2024-01-10T00:00:00.000Z</lastmod>
   <changefreq>monthly</changefreq>
   <priority>0.6</priority>
 </url>
@@ -825,31 +879,22 @@ Set global defaults (auto-calculation disabled):
 }))
 ```
 
-Per-page overrides in frontmatter:
+Per-page values are root-level frontmatter properties, not part of the `seo` object. `priority` and `changefreq` are read only when `auto` is `false`; `lastmod` is read in both modes:
 
 ```yaml
 ---
 title: 'Important Page'
-seo:
-  priority: 1.0 # Override auto-calculated priority
-  changefreq: 'daily' # Override auto-calculated frequency
-  lastmod: '2024-01-15' # Override file modification date
+priority: 1.0 # Used when sitemap.auto is false
+changefreq: 'daily' # Used when sitemap.auto is false
+lastmod: '2024-01-15' # Always used
 ---
 ```
 
-#### Benefits of Auto-Calculation
+The property names for priority and lastmod can be changed with `priorityProperty` and `modifiedProperty`.
 
-**Better SEO Performance:**
+#### What auto-calculation gives you
 
-- ✅ **Accurate lastmod dates** that Google trusts and uses
-- ✅ **Realistic priorities** based on actual content importance
-- ✅ **Calculated change frequencies** based on content type patterns
-
-**Developer Experience:**
-
-- ✅ **Zero configuration** - works perfectly out of the box
-- ✅ **No manual maintenance** - adapts as your site grows
-- ✅ **Override capability** for special cases
+With `auto: true` there is nothing to configure or maintain: priorities follow the URL hierarchy and change frequencies follow the URL pattern and each page's `lastmod`, and both adjust as pages are added. The cost is that individual pages cannot be overridden. A site that needs per-page values has to set `auto: false` and supply all of them.
 
 ## Migration from v0.x to v1.0
 
@@ -857,14 +902,14 @@ Version 1.0.0 modernizes the toolchain. No plugin API or behavior changed — on
 
 ### Breaking Changes
 
-1. **ESM only.** The CommonJS build is gone. Use `import seo from 'metalsmith-seo'` from an ESM project. On Node.js 22.12+, `require('metalsmith-seo').default` also works thanks to [`require(esm)`](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require) — no separate CJS build is needed.
+1. **ESM only.** The CommonJS build is gone. Use `import seo from 'metalsmith-seo'` from an ESM project. CommonJS projects on Node 22.12 or newer can still load it, because [Node can load ES modules from CommonJS](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require) there; the plugin is the `default` property of the loaded module.
 2. **Node.js 22+ required.** Earlier versions are unsupported.
 
 No API changes. Plugin options, extraction logic, and generated output are identical to v0.8.x.
 
 ## Migration from metalsmith-sitemap
 
-This plugin includes all metalsmith-sitemap functionality:
+This plugin includes all metalsmith-sitemap functionality. Set `auto: false` to keep your own `changefreq` and `priority` values; with the default `auto: true` they are calculated and yours are ignored:
 
 **Before:**
 
@@ -882,6 +927,7 @@ This plugin includes all metalsmith-sitemap functionality:
 .use(seo({
   hostname: 'https://example.com',
   sitemap: {
+    auto: false,
     changefreq: 'weekly',
     priority: 0.8
   }
@@ -893,9 +939,13 @@ This plugin includes all metalsmith-sitemap functionality:
 
 MIT License - see [LICENSE](LICENSE) file for details.
 
+## Test Coverage
+
+Tests run on Node's native test runner against `src/` with real Metalsmith instances. The coverage badge at the top is updated by CI on every push to `main`. Run `npm run coverage` for the current figures.
+
 ## Contributing
 
-Contributions welcome! Please read our [contributing guidelines](CONTRIBUTING.md) first.
+Contributions are welcome. Open an issue first for anything beyond a small fix, and run `npm run lint:check` and `npm test` before sending a pull request.
 
 ## Attribution
 

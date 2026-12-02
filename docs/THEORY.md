@@ -30,7 +30,7 @@ src/
 ├── index.js              ← entry: orchestrates the pipeline
 ├── processors/           ← do work on the files object (side-effecting)
 │   ├── head-optimizer.js     applies generated tags to each HTML file
-│   ├── metadata-extractor.js reads frontmatter + HTML into a normalized form
+│   ├── metadata-extractor.js reads frontmatter into a normalized form
 │   ├── sitemap.js            builds & emits sitemap.xml
 │   ├── robots.js             builds, augments, or emits robots.txt
 │   ├── llms.js               builds & emits llms.txt / llms-full.txt
@@ -47,7 +47,6 @@ src/
 │   ├── xml-generator.js      XML escaping/serialization for sitemap
 │   ├── escape.js             HTML attribute escaping
 │   └── object-utils.js       safe nested property access (`get`)
-└── schemas/              ← schema.org type catalog used by jsonld-generator
 ```
 
 The split is deliberate:
@@ -79,10 +78,13 @@ For a single HTML file, the pipeline is:
 file.contents (HTML buffer)
     │
     ▼
-metadata-extractor.extractMetadata(file)
-    │   reads frontmatter, parses <head> with cheerio,
+metadata-extractor.extractMetadata(filePath, frontmatter, options)
+    │   reads frontmatter (seo, then card, then root level),
     │   normalizes dates, resolves canonical URL,
     │   computes the SEO record for this file.
+    │   It does not parse the HTML. Word count and the
+    │   auto-generated description come from a plain
+    │   tag-stripping pass over file.contents.
     ▼
 { title, description, canonical, image, locale, ... }
     │
@@ -128,6 +130,12 @@ The contract: HTML transformations go through `utils/html-injector.js`. If
 you find yourself reaching for a regex over file contents, stop and add a
 helper to the injector instead.
 
+There is one standing exception. `metadata-extractor.js` strips tags with a
+regex to count words and to build a fallback description. That text is
+never written back as markup, so a wrong match costs a slightly different
+word count, not broken HTML. It is not a precedent for transforming HTML
+with regex.
+
 ### 4.2 JSON-LD escape safety
 
 `JSON.stringify` does not escape `<`. A frontmatter value containing
@@ -170,8 +178,10 @@ beyond a hostname.
 
 `metalsmith-seo` doesn't translate anything. What it does do:
 
-- Tag pages with the right `og:locale` and `<html lang>` hints.
-- For `llms.txt`, emit one file per locale by default, with the site's
+- Tag pages with `og:locale`. It does not touch the `<html lang>`
+  attribute, which sits outside `<head>` and belongs to the layout.
+- For `llms.txt`, when `llms.perLocale` is set (it is off by default),
+  emit one file per locale, with the site's
   _primary_ locale at the root and others under a `<locale>/` prefix.
   The locale-prefix decision flows from `social.locale` (single source
   of truth) so multilingual sites don't need to re-declare their primary

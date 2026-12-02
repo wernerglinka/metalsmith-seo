@@ -8,24 +8,21 @@ The plugin automatically reads SEO-related values from Metalsmith's metadata (ty
 
 ## Example site.json
 
+`data/site.json`:
+
 ```json
-// data/site.json
 {
   "name": "My Awesome Site",
   "title": "My Awesome Site - Home",
   "description": "The default site description for all pages",
   "url": "https://example.com",
   "locale": "en_US",
-  
-  // Social media handles
+
   "twitter": "@mysite",
   "facebookAppId": "123456789",
-  
-  // Default images
+
   "defaultImage": "/images/default-og.jpg",
-  "logo": "/images/logo.png",
-  
-  // Organization info for JSON-LD
+
   "organization": {
     "name": "My Company",
     "logo": "https://example.com/logo.png",
@@ -35,19 +32,18 @@ The plugin automatically reads SEO-related values from Metalsmith's metadata (ty
       "https://linkedin.com/company/mycompany"
     ]
   },
-  
-  // Optional: Nested SEO configuration
+
   "social": {
     "twitterCreator": "@author"
   },
-  
-  // Optional: Sitemap defaults
+
   "sitemap": {
-    "changefreq": "weekly",
-    "priority": 0.8
+    "omitIndex": true
   }
 }
 ```
+
+`twitter`, `facebookAppId` and `defaultImage` feed the social tags, `organization` feeds the JSON-LD Organization node, and the optional `social`, `jsonLd`, `sitemap` and `llms` objects are merged under the plugin options of the same name. Sitemap `changefreq` and `priority` values placed here only take effect together with `"auto": false`.
 
 ## Metalsmith Configuration
 
@@ -58,19 +54,12 @@ If your site.json contains the URL, the plugin needs minimal configuration:
 ```javascript
 // metalsmith.js
 import Metalsmith from 'metalsmith';
-import collections from '@metalsmith/collections';
 import metadata from '@metalsmith/metadata';
 import seo from 'metalsmith-seo';
 
-Metalsmith(__dirname)
-  .metadata({
-    site: require('./data/site.json')  // Load site configuration
-  })
-  // Or using @metalsmith/metadata plugin
-  .use(metadata({
-    site: 'data/site.json'
-  }))
-  .use(seo())  // That's it! URL comes from site.json
+Metalsmith(import.meta.dirname)
+  .use(metadata({ site: 'data/site.json' })) // Load site configuration
+  .use(seo()) // The URL comes from site.json
   .build();
 ```
 
@@ -100,7 +89,7 @@ The plugin uses this precedence order (highest to lowest):
      title: "Page-specific title"
    ```
 
-2. **Plugin options** - Overrides site defaults
+2. **Plugin options** - Overrides site defaults, including `hostname` over the site `url`
    ```javascript
    .use(seo({
      defaults: { title: 'Override title' }
@@ -131,6 +120,7 @@ Here's how site.json properties map to SEO features:
 | `organization` | JSON-LD Organization schema |
 | `organization.logo` | Logo in structured data |
 | `facebookAppId` | fb:app_id |
+| `siteOwner` | Author used when a page names none |
 
 ## Benefits
 
@@ -145,10 +135,14 @@ For complex sites with multiple environments:
 
 ```javascript
 // metalsmith.js
-const env = process.env.NODE_ENV || 'development';
-const siteConfig = require(`./data/site.${env}.json`);
+import { readFileSync } from 'node:fs';
+import Metalsmith from 'metalsmith';
+import seo from 'metalsmith-seo';
 
-Metalsmith(__dirname)
+const env = process.env.NODE_ENV || 'development';
+const siteConfig = JSON.parse(readFileSync(new URL(`./data/site.${env}.json`, import.meta.url), 'utf8'));
+
+Metalsmith(import.meta.dirname)
   .metadata({ site: siteConfig })
   .use(seo({
     // Only override what's specific to SEO
@@ -190,7 +184,7 @@ If you previously had SEO configuration separate from site.json:
 
 ## Tips
 
-1. **Keep SEO-specific options in the plugin** - Things like `enableHeadOptimization`, `batchSize`, etc.
+1. **Keep SEO-specific options in the plugin** - Things like `enableSitemap`, `enableRobots`, `batchSize`, etc.
 2. **Put site-wide values in site.json** - URL, site name, social handles, etc.
 3. **Use frontmatter for page-specific SEO** - The `seo` property in each page's frontmatter
 4. **Validate with environment** - Different configurations for dev/staging/production
