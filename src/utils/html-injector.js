@@ -179,15 +179,22 @@ export function setTitleInDoc($, title) {
  * @param {string} name - The meta tag name or property
  * @param {string} content - The meta tag content
  * @param {string} [type='name'] - The attribute type: 'name', 'property', 'http-equiv'
+ * @param {Object} [options] - Injection options
+ * @param {boolean} [options.append=false] - Add another tag with the same name
+ *   instead of updating the existing one. Needed for repeatable properties
+ *   such as `article:tag`, where each value is its own tag.
  */
-export function setMetaInDoc($, name, content, type = 'name') {
+export function setMetaInDoc($, name, content, type = 'name', options = {}) {
   const $head = ensureHead($);
 
   // Find existing meta tag
   const selector = `meta[${type}="${name}"]`;
   const $existing = $head.find(selector);
 
-  if ($existing.length > 0) {
+  if ($existing.length > 0 && options.append) {
+    // Repeatable property: keep the earlier values, add this one after them
+    $existing.last().after(`<meta ${type}="${escapeHtml(name)}" content="${escapeHtml(content)}">`);
+  } else if ($existing.length > 0) {
     // Update existing meta tag
     $existing.attr('content', content);
   } else {

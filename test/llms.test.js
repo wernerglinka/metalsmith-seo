@@ -38,6 +38,27 @@ describe('metalsmith-seo llms.txt functionality', () => {
       });
   });
 
+  it('should group root-level pages under Pages, not under their filename', (_t, done) => {
+    Metalsmith('test/fixtures/html')
+      .use(
+        inject({
+          'about.html': { title: 'About', seo: { description: 'About us.' }, contents: '<p>About.</p>' },
+          'writing/post.html': { title: 'Post', seo: { description: 'A post.' }, contents: '<p>Post.</p>' }
+        })
+      )
+      .use(seo({ hostname: 'https://example.com', llms: { enabled: true, pattern: '{about,writing/post}.html' } }))
+      .process((err, files) => {
+        if (err) {
+          return done(err);
+        }
+        const content = files['llms.txt'].contents.toString();
+        assert(content.includes('## Pages'), 'root page is in the Pages group');
+        assert(content.includes('## writing'), 'nested page is grouped by directory');
+        assert(!content.includes('## about.html'), 'no group named after a file');
+        done();
+      });
+  });
+
   it('should emit llms.txt when enabled', (_t, done) => {
     Metalsmith('test/fixtures/html')
       .use(

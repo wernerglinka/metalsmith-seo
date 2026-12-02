@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 import equal from 'assert-dir-equal';
 import Metalsmith from 'metalsmith';
@@ -27,6 +28,66 @@ describe('metalsmith-seo', () => {
         equal('test/fixtures/html/expected', 'test/fixtures/html/build');
         done();
       });
+  });
+
+  it('should prefer the hostname plugin option over site metadata url', async () => {
+    const files = await Metalsmith('test/fixtures/hostname')
+      .metadata({ site: { url: 'https://from-site-json.example' } })
+      .use(seo({ hostname: 'https://from-options.example', auto: false }))
+      .process();
+
+    const sitemap = files['sitemap.xml'].contents.toString();
+    assert.ok(sitemap.includes('<loc>https://from-options.example/'), 'plugin option should win');
+    assert.ok(!sitemap.includes('from-site-json.example'), 'site metadata url should not be used');
+  });
+
+  it('should fall back to the site metadata url when no hostname option is given', async () => {
+    const files = await Metalsmith('test/fixtures/hostname')
+      .metadata({ site: { url: 'https://from-site-json.example' } })
+      .use(seo({ auto: false }))
+      .process();
+
+    assert.ok(files['sitemap.xml'].contents.toString().includes('<loc>https://from-site-json.example/'));
+  });
+
+  it('should leave lastmod out of the sitemap when a frontmatter date string cannot be parsed', async () => {
+    const files = {
+      'good.html': { contents: Buffer.from('<html><head></head><body></body></html>'), lastmod: '2024-01-15' },
+      'bad.html': { contents: Buffer.from('<html><head></head><body></body></html>'), lastmod: 'last tuesday-ish' }
+    };
+    const ms = Metalsmith('test/fixtures/hostname');
+    await new Promise((resolve, reject) => {
+      seo({ hostname: 'https://example.com', auto: false })(files, ms, (err) => (err ? reject(err) : resolve()));
+    });
+
+    const sitemap = files['sitemap.xml'].contents.toString();
+    assert.ok(sitemap.includes('<lastmod>2024-01-15T00:00:00.000Z</lastmod>'), 'valid date should be emitted');
+    assert.ok(!sitemap.includes('last tuesday-ish'), 'unparsable date should not reach the sitemap');
+    assert.strictEqual(sitemap.match(/<lastmod>/g).length, 1);
+  });
+
+  it('should emit one article:tag per keyword and replace a tag the page already had', async () => {
+    const files = {
+      'post/index.html': {
+        contents: Buffer.from(
+          '<html><head><meta property="article:tag" content="stale"><meta name="description" content="old"></head><body><p>Text</p></body></html>'
+        ),
+        title: 'Post',
+        date: new Date('2024-01-15'),
+        tags: ['seo', 'marketing', 'metalsmith'],
+        seo: { type: 'article', description: 'New description' }
+      }
+    };
+    const ms = Metalsmith('test/fixtures/hostname');
+    await new Promise((resolve, reject) => {
+      seo({ hostname: 'https://example.com' })(files, ms, (err) => (err ? reject(err) : resolve()));
+    });
+
+    const html = files['post/index.html'].contents.toString();
+    const ogTags = [...html.matchAll(/<meta property="article:tag" content="([^"]+)">/g)].map((match) => match[1]);
+    assert.deepStrictEqual(ogTags, ['seo', 'marketing', 'metalsmith']);
+    assert.strictEqual(html.match(/<meta name="description"/g).length, 1, 'single-valued tags stay single');
+    assert.ok(html.includes('<meta name="description" content="New description">'));
   });
 
   it('should accept a string as the hostname', (_t, done) => {

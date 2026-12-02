@@ -79,7 +79,7 @@ export function buildConfig(pluginOptions, siteMetadata, files, seoProperty) {
   // Merge configurations: deduced < site defaults < plugin options
   const config = {
     // Site-wide defaults from site.json or deduced
-    hostname: siteMetadata.url || pluginOptions.hostname,
+    hostname: pluginOptions.hostname || siteMetadata.url,
     defaults: {
       title: pluginOptions.defaults?.title || siteMetadata.title || deducedSiteName,
       description: pluginOptions.defaults?.description || siteMetadata.description || deducedDescription,

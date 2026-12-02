@@ -222,8 +222,10 @@ function pickGroup(file, frontmatter, metalsmith, groupsOption) {
   if (collections.length > 0) {
     return String(collections[0]);
   }
+  // A file at the site root has no directory to name its group after, so it
+  // goes into the generic group instead of one named after the file itself.
   const parts = file.split(/[\\/]/).filter(Boolean);
-  return parts[0] || 'Pages';
+  return parts.length > 1 ? parts[0] : 'Pages';
 }
 
 /**

@@ -17,8 +17,8 @@
  *
  * ## Attribution
  *
- * Inspired by and adapted from metalsmith-sitemap by Segment.io
- * Original: https://github.com/segmentio/metalsmith-sitemap
+ * Inspired by and adapted from metalsmith-sitemap by ExtraHop Networks
+ * Original: https://github.com/ExtraHop/metalsmith-sitemap
  * License: MIT
  */
 
@@ -80,11 +80,11 @@ import { generateSitemapXML } from '../utils/xml-generator.js';
  *
  * ## Auto-calculation Features
  *
- * When auto=true, priority and changefreq are calculated based on:
- * - File path depth (shallower = higher priority)
- * - Content type patterns (/blog/, /products/, etc.)
- * - Last modification date (recent = higher priority)
- * - Content length (longer = slightly higher priority)
+ * When auto=true, priority and changefreq are calculated and the global and
+ * frontmatter values are ignored:
+ * - Priority comes from URL depth only (shallower = higher), with a bonus for
+ *   section index pages. Content length and content type are not used.
+ * - Changefreq comes from the URL pattern and the last modification date.
  *
  * @param {Object} files - Metalsmith files object containing all site files
  * @param {Object} metalsmith - Metalsmith instance for utilities like pattern matching
@@ -165,7 +165,11 @@ export function processSitemap(files, metalsmith, options) {
         } else if (typeof lastmodValue === 'string') {
           // Parse the date string
           const parsed = new Date(lastmodValue);
-          if (!Number.isNaN(parsed.getTime())) {
+          if (Number.isNaN(parsed.getTime())) {
+            // An unparsable string would be written verbatim into <lastmod>
+            // and make the sitemap invalid, so the entry goes without one.
+            lastmodValue = undefined;
+          } else {
             // Normalize to midnight UTC like the old library did
             parsed.setUTCHours(0, 0, 0, 0);
             lastmodValue = parsed.toISOString();
@@ -200,7 +204,7 @@ export function processSitemap(files, metalsmith, options) {
             priority: entryPriority,
             lastmod: lastmodValue,
             links: linksOption ? get(frontmatter, linksOption) : undefined
-          }).filter(([value]) => value !== undefined)
+          }).filter(([, value]) => value !== undefined)
         );
 
         // Add the url (which is allowed to be falsy)

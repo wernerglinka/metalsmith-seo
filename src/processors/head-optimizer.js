@@ -168,12 +168,25 @@ function injectSeoContent(html, metadata, generated, options = {}) {
   const criticalMetaTags = getCriticalMetaTags(generated.meta.metaTags);
   const otherMetaTags = getOtherMetaTags(generated.meta.metaTags);
 
+  /*
+   * The first tag with a given name replaces whatever the page already had;
+   * a later tag with the same name in this pass is a repeated value (several
+   * article:tag entries, for example) and is appended instead of overwriting
+   * the one before it.
+   */
+  const injected = new Set();
+  const setMeta = (key, content, type) => {
+    const id = `${type}:${key}`;
+    setMetaInDoc($, key, content, type, { append: injected.has(id) });
+    injected.add(id);
+  };
+
   // Inject critical meta tags early
   for (const tag of criticalMetaTags) {
     if (tag.name) {
-      setMetaInDoc($, tag.name, tag.content, 'name');
+      setMeta(tag.name, tag.content, 'name');
     } else if (tag.httpEquiv) {
-      setMetaInDoc($, tag.httpEquiv, tag.content, 'http-equiv');
+      setMeta(tag.httpEquiv, tag.content, 'http-equiv');
     }
   }
 
@@ -190,18 +203,18 @@ function injectSeoContent(html, metadata, generated, options = {}) {
   // Inject remaining meta tags
   for (const tag of otherMetaTags) {
     if (tag.name) {
-      setMetaInDoc($, tag.name, tag.content, 'name');
+      setMeta(tag.name, tag.content, 'name');
     }
   }
 
   // Inject Open Graph tags
   for (const tag of generated.openGraph.metaTags) {
-    setMetaInDoc($, tag.property, tag.content, 'property');
+    setMeta(tag.property, tag.content, 'property');
   }
 
   // Inject Twitter Card tags
   for (const tag of generated.twitter.metaTags) {
-    setMetaInDoc($, tag.name, tag.content, 'name');
+    setMeta(tag.name, tag.content, 'name');
   }
 
   // Inject JSON-LD structured data (at the end for optimal loading).
